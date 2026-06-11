@@ -7,9 +7,13 @@ Please follow the PDF guide
 
 This script replaces the previous scripts Unprotected_Machines_EDB_MSP and Unprotected_Machines_Single_Tenant scripts into one script
 
+v2026.6.10
+Updated the HMTL report to a new modern design. It has an overview section at the top that can be used to filter.
+It is now date stamped
+
 v2026.3.10
 No functional changes
-The script will now return to the menu is MSAL is not installed and you are using Entra
+The script will now return to the menu if MSAL is not installed and you are using Entra
 
 v2025.11.1
 Changed the code looking for \ or / at the end of the file path
