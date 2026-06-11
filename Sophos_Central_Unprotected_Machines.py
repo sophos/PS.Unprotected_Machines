@@ -23,7 +23,7 @@
 # Thanks to Greg for helping with the beta testing of Entra support
 # By: Michael Curtis
 # Date: 29/5/2020
-# Version v2026.3.10
+# Version v2026.6.10
 # README: This script is an unsupported solution provided by
 # Sophos Professional Services
 
@@ -488,16 +488,55 @@ def print_html_report(cloud_directory):
         column_order.append('deviceID')
         headers.append('Management Type')
         column_order.append('managementType')
-    # Start HTML content with table styling and filter script
+
+    # Count unprotected and suspicious machines for the summary cards
+    unprotected_count = sum(1 for c in list_of_ad_computers_not_in_central if c.get('Status') == 'Unprotected')
+    suspicious_count = sum(1 for c in list_of_ad_computers_not_in_central if c.get('Status') == 'Suspicious')
+
+    # Start HTML content with modern styling and filter script
     html_content = '''
     <html>
     <head>
-        <title>AD Computers Report</title>
+        <title>Machines at risk of not having Sophos Central installed</title>
         <style>
-            table { width: 100%; border-collapse: collapse; margin-top: 20px; }
-            th, td { padding: 10px; border: 1px solid #ddd; text-align: left; }
-            th { background-color: #007bff; color: white; }  /* Updated header color */
-            input { margin: 5px 0; width: 100%; }
+            * { box-sizing: border-box; margin: 0; padding: 0; }
+            body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f4f6f9; color: #333; padding: 30px; }
+            .container { max-width: 1400px; margin: 0 auto; }
+            h1 { color: #1a56db; font-size: 22px; font-weight: 600; margin-bottom: 6px; }
+            .report-date { font-size: 12px; color: #999; margin-bottom: 20px; }
+            /* Summary cards shown above the table - clickable to filter the table by status */
+            .summary { display: flex; gap: 16px; margin-bottom: 24px; }
+            .summary-card { background: white; border-radius: 10px; padding: 16px 24px; box-shadow: 0 1px 4px rgba(0,0,0,0.08); cursor: pointer; border: 2px solid transparent; transition: box-shadow 0.15s, border-color 0.15s; }
+            .summary-card:hover { box-shadow: 0 3px 10px rgba(0,0,0,0.12); }
+            .summary-card.unprotected.active { border-color: #dc2626; box-shadow: 0 3px 10px rgba(220,38,38,0.15); }
+            .summary-card.suspicious.active { border-color: #d97706; box-shadow: 0 3px 10px rgba(217,119,6,0.15); }
+            .summary-card .label { font-size: 13px; color: #666; font-weight: 500; margin-bottom: 4px; }
+            .summary-card .count { font-size: 32px; font-weight: 700; }
+            .summary-card.unprotected .count { color: #dc2626; }
+            .summary-card.suspicious .count { color: #d97706; }
+            .summary-card.protected .count { color: #1a56db; }
+            /* Small italic disclaimer text inside a summary card */
+            .summary-card .sublabel { font-size: 11px; color: #888; margin-top: 4px; font-style: italic; max-width: 220px; line-height: 1.4; }
+            /* Toolbar row between summary cards and the table */
+            .table-toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+            #row-counter { font-size: 13px; color: #666; }
+            .btn-clear { background: white; border: 1px solid #d1d5db; color: #555; padding: 6px 14px; border-radius: 6px; font-size: 12px; cursor: pointer; }
+            .btn-clear:hover { background: #f3f4f6; border-color: #9ca3af; }
+            /* Main table card */
+            .card { background: white; border-radius: 12px; box-shadow: 0 1px 4px rgba(0,0,0,0.08); overflow: hidden; }
+            table { width: 100%; border-collapse: collapse; }
+            thead th { background-color: #1a56db; color: white; padding: 12px 14px; text-align: left; font-size: 13px; font-weight: 600; }
+            /* Filter input row */
+            .filter-row td { background: #f8fafc; padding: 6px 8px; border-bottom: 2px solid #e5e7eb; }
+            .filter-row input { width: 100%; padding: 6px 10px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 12px; outline: none; }
+            .filter-row input:focus { border-color: #1a56db; box-shadow: 0 0 0 2px rgba(26,86,219,0.15); }
+            tbody tr { border-bottom: 1px solid #f0f0f0; }
+            tbody tr:hover { background: #f8fafc; }
+            tbody td { padding: 10px 14px; font-size: 13px; }
+            /* Status pills - red for Unprotected, yellow for Suspicious */
+            .pill { display: inline-block; padding: 3px 12px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+            .pill-red { background: #fee2e2; color: #991b1b; }
+            .pill-yellow { background: #fef3c7; color: #92400e; }
         </style>
         <script>
             function applyFilter(cellValue, filterValue) {
@@ -555,39 +594,104 @@ def print_html_report(cloud_directory):
                     }
                     rows[i].style.display = shouldDisplay ? '' : 'none';
                 }
+                // Update the row counter to reflect how many rows are currently visible
+                const visibleRows = Array.from(rows).slice(2).filter(r => r.style.display !== 'none').length;
+                const totalRows = rows.length - 2;
+                document.getElementById('row-counter').textContent = 'Showing ' + visibleRows + ' of ' + totalRows + ' machines';
+            }
+
+            function clearAllFilters() {
+                // Clear every filter input in the filter row
+                document.querySelectorAll('.filter-row input').forEach(input => input.value = '');
+                // Remove the active highlight from all summary cards
+                document.querySelectorAll('.summary-card').forEach(c => c.classList.remove('active'));
+                filterTable();
+            }
+
+            function filterByStatus(status) {
+                // Get the Status filter input (first input in the filter row)
+                const statusInput = document.querySelector('.filter-row input');
+                const card = document.getElementById('card-' + status.toLowerCase());
+
+                // Toggle: clicking the same active card clears the filter
+                if (statusInput.value.toLowerCase() === status.toLowerCase()) {
+                    statusInput.value = '';
+                    card.classList.remove('active');
+                } else {
+                    // Clear active state from all cards, then activate the clicked one
+                    document.querySelectorAll('.summary-card').forEach(c => c.classList.remove('active'));
+                    statusInput.value = status;
+                    card.classList.add('active');
+                }
+                filterTable();
             }
         </script>
     </head>
     <body>
-        <h2>Machines at risk of not having Sophos Central installed</h2>
-        <table id="dataTable">
-            <tr>'''
+        <div class="container">
+            <h1>Machines at risk of not having Sophos Central installed</h1>
+            <p class="report-date">Generated: ''' + now.strftime("%d %B %Y at %H:%M") + '''</p>
+            <div class="summary">
+                <div class="summary-card unprotected" id="card-unprotected" onclick="filterByStatus('Unprotected')">
+                    <div class="label">Unprotected</div>
+                    <div class="count">''' + str(unprotected_count) + '''</div>
+                </div>
+                <div class="summary-card suspicious" id="card-suspicious" onclick="filterByStatus('Suspicious')">
+                    <div class="label">Suspicious</div>
+                    <div class="count">''' + str(suspicious_count) + '''</div>
+                </div>
+                <div class="summary-card protected">
+                    <div class="label">Protected</div>
+                    <div class="count">~''' + str(unprotected_percentage) + '''%</div>
+                    <div class="sublabel">Guide only — stale AD records will affect this figure</div>
+                </div>
+            </div>
+            <div class="table-toolbar">
+                <div id="row-counter">Showing ''' + str(len(list_of_ad_computers_not_in_central)) + ''' of ''' + str(len(list_of_ad_computers_not_in_central)) + ''' machines</div>
+                <button class="btn-clear" onclick="clearAllFilters()">Clear all filters</button>
+            </div>
+            <div class="card">
+                <table id="dataTable">
+                    <thead><tr>'''
 
     # Create table headers
     for header in headers:
         html_content += f'<th>{header}</th>'
-    html_content += '</tr>'
+    html_content += '</tr></thead>'
 
     # Create filter inputs row
-    html_content += '<tr>'
+    html_content += '<tr class="filter-row">'
     for col in column_order:
         if col in numeric_fields:  # Numeric field
-            html_content += f'<td><input type="text" onkeyup="filterTable()" placeholder="Filter by {col} (use >, <, >=, <=, =)..." class="numeric"></td>'
+            html_content += f'<td><input type="text" onkeyup="filterTable()" placeholder="Filter {col} (>, <, =)..." class="numeric"></td>'
         else:
-            html_content += f'<td><input type="text" onkeyup="filterTable()" placeholder="Filter by {col}..."></td>'
+            html_content += f'<td><input type="text" onkeyup="filterTable()" placeholder="Filter {col}..."></td>'
     html_content += '</tr>'
 
     # Populate table rows with data
+    html_content += '<tbody>'
     for computer in list_of_ad_computers_not_in_central:
         html_content += '<tr>'
         for col in column_order:
             value = computer.get(col, 'N/A')  # Default to 'N/A' if the key is missing
-            html_content += f'<td>{value}</td>'
+            # Render the Status column as a coloured pill badge
+            if col == 'Status':
+                if value == 'Unprotected':
+                    html_content += f'<td><span class="pill pill-red">{value}</span></td>'
+                elif value == 'Suspicious':
+                    html_content += f'<td><span class="pill pill-yellow">{value}</span></td>'
+                else:
+                    html_content += f'<td>{value}</td>'
+            else:
+                html_content += f'<td>{value}</td>'
         html_content += '</tr>'
+    html_content += '</tbody>'
 
     # Close HTML tags
     html_content += '''
-        </table>
+                </table>
+            </div>
+        </div>
     </body>
     </html>'''
 
